@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:flowable="http://flowable.org/bpmn"
+             targetNamespace="http://example.com/poc">
+
+  <error id="orderFailed" errorCode="ORDER_FAILED"/>
+
+  <process id="orderProcess" name="Store order (saga with compensation)" isExecutable="true">
+
+    <startEvent id="start" name="Order placed"/>
+    <!-- 1. Validate order -->
+    <sequenceFlow id="flow_start_validateOrder" sourceRef="start" targetRef="validateOrder"/>
+    <serviceTask id="validateOrder" name="Validate order" flowable:delegateExpression="${validateOrderDelegate}"/>
+    <boundaryEvent id="validateOrder_error" attachedToRef="validateOrder" cancelActivity="true">
+      <errorEventDefinition errorRef="orderFailed"/>
+    </boundaryEvent>
+    <sequenceFlow id="flow_validateOrder_error" sourceRef="validateOrder_error" targetRef="compensateAll"/>
+    <!-- 2. Reserve inventory -->
+    <sequenceFlow id="flow_validateOrder_reserveInventory" sourceRef="validateOrder" targetRef="reserveInventory"/>
+    <serviceTask id="reserveInventory" name="Reserve inventory" flowable:delegateExpression="${reserveInventoryDelegate}"/>
+    <boundaryEvent id="reserveInventory_error" attachedToRef="reserveInventory" cancelActivity="true">
+      <errorEventDefinition errorRef="orderFailed"/>
+    </boundaryEvent>
+    <sequenceFlow id="flow_reserveInventory_error" sourceRef="reserveInventory_error" targetRef="compensateAll"/>
+    <boundaryEvent id="reserveInventory_compensation" attachedToRef="reserveInventory">
+      <compensateEventDefinition/>
+    </boundaryEvent>
+    <serviceTask id="releaseInventory" name="Release inventory" isForCompensation="true" flowable:delegateExpression="${releaseInventoryDelegate}"/>
+    <!-- 3. Fraud check -->
+    <sequenceFlow id="flow_reserveInventory_fraudCheck" sourceRef="reserveInventory" targetRef="fraudCheck"/>
+    <serviceTask id="fraudCheck" name="Fraud check" flowable:delegateExpression="${fraudCheckDelegate}"/>
+    <boundaryEvent id="fraudCheck_error" attachedToRef="fraudCheck" cancelActivity="true">
+      <errorEventDefinition errorRef="orderFailed"/>
+    </boundaryEvent>
+    <sequenceFlow id="flow_fraudCheck_error" sourceRef="fraudCheck_error" targetRef="compensateAll"/>
+    <!-- 4. Charge payment -->
+    <sequenceFlow id="flow_fraudCheck_chargePayment" sourceRef="fraudCheck" targetRef="chargePayment"/>
+    <serviceTask id="chargePayment" name="Charge payment" flowable:delegateExpression="${chargePaymentDelegate}"/>
+    <boundaryEvent id="chargePayment_error" attachedToRef="chargePayment" cancelActivity="true">
+      <errorEventDefinition errorRef="orderFailed"/>
+    </boundaryEvent>
+    <sequenceFlow id="flow_chargePayment_error" sourceRef="chargePayment_error" targetRef="compensateAll"/>
+    <boundaryEvent id="chargePayment_compensation" attachedToRef="chargePayment">
+      <compensateEventDefinition/>
+    </boundaryEvent>
+    <serviceTask id="refundPayment" name="Refund payment" isForCompensation="true" flowable:delegateExpression="${refundPaymentDelegate}"/>
+    <!-- 5. Create shipment -->
+    <sequenceFlow id="flow_chargePayment_createShipment" sourceRef="chargePayment" targetRef="createShipment"/>
+    <serviceTask id="createShipment" name="Create shipment" flowable:delegateExpression="${createShipmentDelegate}"/>
+    <boundaryEvent id="createShipment_error" attachedToRef="createShipment" cancelActivity="true">
+      <errorEventDefinition errorRef="orderFailed"/>
+    </boundaryEvent>
+    <sequenceFlow id="flow_createShipment_error" sourceRef="createShipment_error" targetRef="compensateAll"/>
+    <boundaryEvent id="createShipment_compensation" attachedToRef="createShipment">
+      <compensateEventDefinition/>
+    </boundaryEvent>
+    <serviceTask id="cancelShipment" name="Cancel shipment" isForCompensation="true" flowable:delegateExpression="${cancelShipmentDelegate}"/>
+    <!-- 6. Award loyalty points -->
+    <sequenceFlow id="flow_createShipment_awardLoyalty" sourceRef="createShipment" targetRef="awardLoyalty"/>
+    <serviceTask id="awardLoyalty" name="Award loyalty points" flowable:delegateExpression="${awardLoyaltyDelegate}"/>
+    <boundaryEvent id="awardLoyalty_error" attachedToRef="awardLoyalty" cancelActivity="true">
+      <errorEventDefinition errorRef="orderFailed"/>
+    </boundaryEvent>
+    <sequenceFlow id="flow_awardLoyalty_error" sourceRef="awardLoyalty_error" targetRef="compensateAll"/>
+    <boundaryEvent id="awardLoyalty_compensation" attachedToRef="awardLoyalty">
+      <compensateEventDefinition/>
+    </boundaryEvent>
+    <serviceTask id="revokeLoyalty" name="Revoke loyalty points" isForCompensation="true" flowable:delegateExpression="${revokeLoyaltyDelegate}"/>
+    <!-- 7. Send confirmation -->
+    <sequenceFlow id="flow_awardLoyalty_sendConfirmation" sourceRef="awardLoyalty" targetRef="sendConfirmation"/>
+    <serviceTask id="sendConfirmation" name="Send confirmation" flowable:delegateExpression="${sendConfirmationDelegate}"/>
+    <boundaryEvent id="sendConfirmation_error" attachedToRef="sendConfirmation" cancelActivity="true">
+      <errorEventDefinition errorRef="orderFailed"/>
+    </boundaryEvent>
+    <sequenceFlow id="flow_sendConfirmation_error" sourceRef="sendConfirmation_error" targetRef="compensateAll"/>
+    <sequenceFlow id="flow_sendConfirmation_end" sourceRef="sendConfirmation" targetRef="endCompleted"/>
+    <endEvent id="endCompleted" name="Order completed"/>
+
+    <!-- failure path: undo every completed step (reverse order), then notify the customer -->
+    <intermediateThrowEvent id="compensateAll" name="Compensate completed steps">
+      <compensateEventDefinition waitForCompletion="true"/>
+    </intermediateThrowEvent>
+    <sequenceFlow id="flow_compensate_notify" sourceRef="compensateAll" targetRef="sendFailureNotification"/>
+    <serviceTask id="sendFailureNotification" name="Send failure notification" flowable:delegateExpression="${sendFailureNotificationDelegate}"/>
+    <sequenceFlow id="flow_notify_end" sourceRef="sendFailureNotification" targetRef="endFailed"/>
+    <endEvent id="endFailed" name="Order failed"/>
+
+    <!-- link each compensation boundary event to its handler -->
+    <association id="assoc_reserveInventory" associationDirection="One" sourceRef="reserveInventory_compensation" targetRef="releaseInventory"/>
+    <association id="assoc_chargePayment" associationDirection="One" sourceRef="chargePayment_compensation" targetRef="refundPayment"/>
+    <association id="assoc_createShipment" associationDirection="One" sourceRef="createShipment_compensation" targetRef="cancelShipment"/>
+    <association id="assoc_awardLoyalty" associationDirection="One" sourceRef="awardLoyalty_compensation" targetRef="revokeLoyalty"/>
+
+  </process>
+</definitions>

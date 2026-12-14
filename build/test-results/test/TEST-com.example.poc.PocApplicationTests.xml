@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.poc.PocApplicationTests" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-14T07:05:29.232Z" hostname="Natans-MacBook-Pro.local" time="0.004">
+  <properties/>
+  <testcase name="contextLoads()" classname="com.example.poc.PocApplicationTests" time="0.001"/>
+  <system-out><![CDATA[2026-12-14T11:05:29.234+04:00  INFO 71171 --- [poc] [    Test worker] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [com.example.poc.PocApplicationTests]: PocApplicationTests does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-14T11:05:29.234+04:00  INFO 71171 --- [poc] [    Test worker] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration com.example.poc.PocApplication for test class com.example.poc.PocApplicationTests
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
